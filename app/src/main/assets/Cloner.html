@@ -3,102 +3,189 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Manifest clone patcher</title>
+<title>Cloner</title>
 <style>
 :root{
-  --bg:#e8edf2; --sheet:#ffffff; --ink:#111b26; --muted:#5a6775; --line:#d3dbe3;
-  --accent:#2b4eff; --accent-ink:#ffffff;
-  --del-bg:#fbe3e1; --del-ink:#8a1c14; --add-bg:#dcf2e3; --add-ink:#0f5a2c;
-  --warn:#8a5a00; --err:#b3261e;
+  --bg:#eef1f8; --card:#ffffff; --ink:#0f1729; --muted:#5b6578; --line:#e1e6f0; --tint:#f3f5fb;
+  --accent:#3b5bff; --accent-2:#2a45e0; --accent-ink:#ffffff; --accent-soft:rgba(59,91,255,.10);
+  --del-bg:#fde8e6; --del-ink:#8a1c14; --add-bg:#dcf2e3; --add-ink:#0f5a2c;
+  --err:#b3261e; --err-bg:rgba(179,38,30,.09);
+  --warn:#8a5a00; --warn-bg:rgba(200,130,0,.12);
+  --ok:#0f6a35; --ok-bg:rgba(20,140,70,.11);
+  --shadow:0 1px 2px rgba(15,23,41,.05),0 8px 24px rgba(15,23,41,.06);
   color-scheme:light dark;
 }
 @media (prefers-color-scheme:dark){
   :root{
-    --bg:#0e131a; --sheet:#161d26; --ink:#e7ecf2; --muted:#94a1af; --line:#28323e;
-    --accent:#8aa0ff; --accent-ink:#0b1020;
+    --bg:#0b0f1a; --card:#131a28; --ink:#e9edf6; --muted:#93a0b8; --line:#232d40; --tint:#192234;
+    --accent:#8aa0ff; --accent-2:#6b85ff; --accent-ink:#0b1020; --accent-soft:rgba(138,160,255,.14);
     --del-bg:#3b1f1f; --del-ink:#ffb4ab; --add-bg:#163325; --add-ink:#9be3b5;
-    --warn:#f0c36a; --err:#ff9a92;
+    --err:#ff9a92; --err-bg:rgba(255,154,146,.12);
+    --warn:#f0c36a; --warn-bg:rgba(240,195,106,.12);
+    --ok:#8be0ab; --ok-bg:rgba(139,224,171,.12);
+    --shadow:0 1px 2px rgba(0,0,0,.3),0 8px 24px rgba(0,0,0,.25);
   }
 }
-*{box-sizing:border-box}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 [hidden]{display:none!important}
 html{-webkit-text-size-adjust:100%}
 body{
   margin:0; background:var(--bg); color:var(--ink);
   font:16px/1.5 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
-  padding:max(16px,env(safe-area-inset-top)) 16px max(32px,env(safe-area-inset-bottom));
+  padding:max(18px,env(safe-area-inset-top)) 16px max(36px,env(safe-area-inset-bottom));
 }
 main{max-width:640px;margin:0 auto}
-h1{font-size:1.6rem;line-height:1.15;letter-spacing:-.02em;margin:8px 0 6px}
-.lede{margin:0 0 20px;color:var(--muted)}
-.sheet{background:var(--sheet);border:1px solid var(--line);border-radius:14px;padding:20px}
-.block+.block{margin-top:22px;padding-top:22px;border-top:1px solid var(--line)}
-.fieldlabel{display:block;font-weight:650;margin-bottom:8px}
 .mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
 .vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 
+/* header */
+.hero{display:flex;align-items:center;gap:14px;margin:4px 2px 12px}
+.logo{flex:none;width:56px;height:56px;border-radius:16px;box-shadow:0 6px 16px rgba(42,69,224,.35)}
+h1{font-size:1.75rem;line-height:1.1;letter-spacing:-.03em;margin:0}
+.tag{margin:4px 0 0;color:var(--muted);font-size:.95rem;line-height:1.35}
+.chip{
+  display:inline-flex;align-items:center;gap:7px;margin:0 2px 18px;padding:6px 12px;border-radius:999px;
+  background:var(--accent-soft);color:var(--accent);font-size:.82rem;font-weight:650;
+}
+.chip::before{content:"";width:8px;height:8px;border-radius:50%;background:currentColor}
+
+/* cards */
+.sheet{display:flex;flex-direction:column;gap:14px}
+.block{background:var(--card);border:1px solid var(--line);border-radius:20px;padding:18px;box-shadow:var(--shadow)}
+.eyebrow{display:block;margin:0 0 4px;font-size:.72rem;font-weight:700;letter-spacing:.09em;text-transform:uppercase;color:var(--accent)}
+.fieldlabel{display:block;font-weight:700;font-size:1.05rem;margin-bottom:10px}
+.fieldlabel.sm{font-size:.95rem;margin:16px 0 8px}
+
+/* pickers */
 .pick{
-  display:flex;align-items:center;justify-content:center;min-height:52px;
-  border:1.5px dashed var(--muted);border-radius:10px;padding:10px 14px;
-  font-weight:650;cursor:pointer;text-align:center;
+  display:flex;align-items:center;justify-content:center;gap:10px;width:100%;min-height:56px;
+  border:1.5px dashed color-mix(in srgb,var(--accent) 55%,transparent);border-radius:14px;padding:12px 16px;
+  background:var(--accent-soft);color:var(--accent);font:inherit;font-weight:700;cursor:pointer;text-align:center;
+  transition:transform .12s ease,background .15s ease;
 }
-.pick:hover{border-color:var(--accent)}
-.pick:focus-within{outline:3px solid var(--accent);outline-offset:2px}
-#fileInfo{margin:10px 0 0;color:var(--muted);font-size:.9rem;word-break:break-all}
-
-input[type=text]{
-  width:100%;min-height:48px;font:inherit;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
-  padding:10px 12px;border:1.5px solid var(--line);border-radius:10px;background:transparent;color:inherit;
+.pick::before{
+  content:"";flex:none;width:22px;height:22px;background:currentColor;
+  -webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 16V4m0 0L8 8m4-4l4 4M4 16v3a1 1 0 001 1h14a1 1 0 001-1v-3'/%3E%3C/svg%3E") center/contain no-repeat;
+          mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 16V4m0 0L8 8m4-4l4 4M4 16v3a1 1 0 001 1h14a1 1 0 001-1v-3'/%3E%3C/svg%3E") center/contain no-repeat;
 }
-input[type=text]:focus-visible{outline:3px solid var(--accent);outline-offset:1px;border-color:var(--accent)}
-input[type=text]::placeholder{color:var(--muted);opacity:.55}
-select{width:100%;min-height:48px;font:inherit;padding:10px 12px;border:1.5px solid var(--line);border-radius:10px;background:transparent;color:inherit}
-select:focus-visible{outline:3px solid var(--accent);outline-offset:1px;border-color:var(--accent)}
-select option{color:#111b26}
-.help{margin:8px 0 0;color:var(--muted);font-size:.9rem}
-.msg{margin:10px 0 0;font-size:.95rem}
-.msg[data-kind=err]{color:var(--err)}
-.msg[data-kind=warn]{color:var(--warn)}
+.pick.done{border-style:solid;color:var(--ok);background:var(--ok-bg);border-color:transparent}
+.pick.done::before{
+  -webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5'/%3E%3C/svg%3E") center/contain no-repeat;
+          mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5'/%3E%3C/svg%3E") center/contain no-repeat;
+}
+.pick:active{transform:scale(.985)}
+.pick:focus-within,.pick:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+#fileInfo,#apkInfo{margin:10px 2px 0;color:var(--muted);font-size:.85rem;word-break:break-all;white-space:pre-wrap}
 
-.swap{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;word-break:break-all;line-height:1.35}
-.swap .old{display:block;color:var(--muted);text-decoration:line-through;text-decoration-thickness:1px;font-size:.95rem}
-.swap .new{display:block;font-size:1.25rem;font-weight:700;margin-top:4px}
+/* inputs */
+input[type=text],select{
+  width:100%;min-height:52px;font:inherit;padding:12px 14px;border:1.5px solid var(--line);
+  border-radius:14px;background:var(--tint);color:inherit;
+}
+input[type=text]{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+input[type=text]:focus-visible,select:focus-visible{outline:3px solid var(--accent);outline-offset:1px;border-color:var(--accent)}
+input[type=text]::placeholder{color:var(--muted);opacity:.6}
+select{
+  -webkit-appearance:none;appearance:none;padding-right:42px;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%238a94a8' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat:no-repeat;background-position:right 14px center;background-size:18px;
+}
+select option{color:#0f1729}
+.help{margin:8px 2px 0;color:var(--muted);font-size:.88rem}
 
-.stats{display:grid;grid-template-columns:1fr auto;gap:6px 16px;margin:18px 0 0}
+/* messages */
+.msg{margin:12px 0 0;font-size:.93rem;border-radius:12px}
+.msg:not(:empty){padding:10px 12px;background:var(--tint)}
+.msg[data-kind=err]{color:var(--err);background:var(--err-bg)}
+.msg[data-kind=warn]{color:var(--warn);background:var(--warn-bg)}
+.msg[data-kind=ok]{color:var(--ok);background:var(--ok-bg)}
+.msg.busy::before{
+  content:"";display:inline-block;width:14px;height:14px;margin:0 8px -2px 0;border-radius:50%;
+  border:2.5px solid var(--accent-soft);border-top-color:var(--accent);animation:spin .8s linear infinite;
+}
+@keyframes spin{to{transform:rotate(360deg)}}
+
+/* package swap */
+.swap{
+  font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;word-break:break-all;line-height:1.35;
+  background:var(--tint);border-radius:14px;padding:14px;
+}
+.swap::before{content:none}
+.swap .old,.swap .new{display:block}
+.swap .old::before,.swap .new::before{
+  display:block;font-family:ui-sans-serif,system-ui,sans-serif;font-size:.68rem;font-weight:700;
+  letter-spacing:.09em;text-transform:uppercase;margin-bottom:2px;
+}
+.swap .old{color:var(--muted);text-decoration:line-through;text-decoration-thickness:1px;font-size:.92rem}
+.swap .old::before{content:"Original";text-decoration:none;display:block}
+.swap .new{color:var(--accent);font-size:1.15rem;font-weight:700;margin-top:12px}
+.swap .new::before{content:"Clone";color:var(--muted)}
+
+/* stats */
+.stats{display:grid;grid-template-columns:1fr auto;gap:0 16px;margin:14px 0 0;font-size:.9rem}
+.stats dt,.stats dd{padding:8px 0;border-top:1px solid var(--line)}
+.stats dt:first-of-type,.stats dt:first-of-type+dd{border-top:0}
 .stats dt{color:var(--muted)}
-.stats dd{margin:0;text-align:right;font-weight:650;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.stats dd{margin:0;text-align:right;font-weight:700;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.stats:empty{display:none}
 
-.actions{display:flex;gap:10px;margin-top:20px;flex-wrap:wrap}
+/* buttons */
+.actions{display:flex;gap:10px;margin-top:18px;flex-wrap:wrap}
 .btn{
-  flex:1 1 140px;min-height:50px;border-radius:10px;font:inherit;font-weight:650;
-  border:1.5px solid var(--accent);cursor:pointer;background:transparent;color:var(--accent);
+  flex:1 1 140px;min-height:54px;border-radius:14px;font:inherit;font-weight:700;
+  border:1.5px solid var(--line);cursor:pointer;background:var(--tint);color:var(--ink);
+  transition:transform .12s ease,opacity .15s ease;
 }
-.btn.primary{background:var(--accent);color:var(--accent-ink)}
+.btn.primary{border:0;color:var(--accent-ink);background:linear-gradient(135deg,var(--accent),var(--accent-2));box-shadow:0 6px 16px rgba(59,91,255,.30)}
+.btn:active{transform:scale(.98)}
 .btn:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
-.btn:disabled{opacity:.5;cursor:default}
+.btn:disabled{opacity:.45;cursor:default;box-shadow:none;transform:none}
 
-h2{font-size:1rem;margin:24px 0 8px}
-.diff{border:1px solid var(--line);border-radius:8px;overflow:auto;max-height:60vh;
+/* diff */
+h2{font-size:1rem;margin:22px 0 10px}
+.diff{border:1px solid var(--line);border-radius:12px;overflow:auto;max-height:60vh;
   font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.78rem;line-height:1.45}
 .row{border-bottom:1px solid var(--line)}
 .row:last-child{border-bottom:0}
-.row .ln{padding:3px 8px;color:var(--muted);font-size:.72rem}
-.row .del,.row .add{position:relative;padding:3px 8px 3px 26px;white-space:pre-wrap;word-break:break-all}
+.row .ln{padding:4px 10px;color:var(--muted);font-size:.72rem;background:var(--tint)}
+.row .del,.row .add{position:relative;padding:4px 8px 4px 28px;white-space:pre-wrap;word-break:break-all}
 .row .del{background:var(--del-bg);color:var(--del-ink)}
 .row .add{background:var(--add-bg);color:var(--add-ink)}
-.row .del::before,.row .add::before{position:absolute;left:9px}
+.row .del::before,.row .add::before{position:absolute;left:10px}
 .row .del::before{content:"\2212"}
 .row .add::before{content:"+"}
-.note{margin:12px 0 0;color:var(--muted);font-size:.9rem}
+.note{margin:12px 2px 0;color:var(--muted);font-size:.88rem}
+.foot{text-align:center;margin:22px 0 0;color:var(--muted);font-size:.82rem}
+
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
 </head>
 <body>
 <main>
-  <h1>Manifest clone patcher</h1>
-  <p class="lede">Pick an unpatched AndroidManifest.xml, name the clone, and get the patched copy. Everything runs on this device. Nothing is uploaded.</p>
+  <header class="hero">
+    <svg class="logo" viewBox="0 0 108 108" aria-hidden="true">
+      <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4263FF"/><stop offset="1" stop-color="#1B34C8"/></linearGradient></defs>
+      <rect width="108" height="108" rx="26" fill="url(#g)"/>
+      <path d="M62,41V36A6,6 0 0 0 56,30H36A6,6 0 0 0 30,36V56A6,6 0 0 0 36,62H41" fill="none" stroke="#fff" stroke-opacity=".7" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+      <path fill="#fff" fill-rule="evenodd" d="M52,46H72A6,6 0 0 1 78,52V72A6,6 0 0 1 72,78H52A6,6 0 0 1 46,72V52A6,6 0 0 1 52,46ZM60.5,54H63.5V60.5H70V63.5H63.5V70H60.5V63.5H54V60.5H60.5Z"/>
+    </svg>
+    <div>
+      <h1>Cloner</h1>
+      <p class="tag">Make a second copy of an app that installs next to the original.</p>
+    </div>
+  </header>
+  <span class="chip">Runs on this device. Nothing is uploaded.</span>
 
   <div class="sheet">
+    <div class="block" id="apkBlock" hidden>
+      <span class="eyebrow">Option A</span>
+      <span class="fieldlabel">APK file</span>
+      <button type="button" class="pick" id="apkPick">Choose APK</button>
+      <p id="apkInfo" class="mono">No APK chosen</p>
+    </div>
+
     <div class="block">
+      <span class="eyebrow">Manifest only</span>
       <span class="fieldlabel" id="fileLabel">Manifest file</span>
       <label class="pick">
         <span id="pickText">Choose manifest file</span>
@@ -107,37 +194,31 @@ h2{font-size:1rem;margin:24px 0 8px}
       <p id="fileInfo" class="mono">No file chosen</p>
     </div>
 
-    <div class="block" id="apkBlock" hidden>
-      <span class="fieldlabel">APK file (to build a new APK)</span>
-      <button type="button" class="pick" id="apkPick" style="width:100%;background:transparent;color:inherit;font:inherit;font-weight:650">Choose APK</button>
-      <p id="apkInfo" class="mono help" style="white-space:pre-wrap;word-break:break-all">No APK chosen</p>
-    </div>
-
     <div class="block">
+      <span class="eyebrow">Name it</span>
       <label class="fieldlabel" for="name">Clone name</label>
       <input id="name" type="text" value="" placeholder="Choose a manifest first" autocomplete="off" autocapitalize="none" spellcheck="false">
       <p class="help">Replaces the last part of the package name. Include dots to set the whole package yourself.</p>
       <p id="msg" class="msg" role="status" aria-live="polite"></p>
-    </div>
 
-    <div class="block">
-      <label class="fieldlabel" for="appname">App name (optional)</label>
+      <label class="fieldlabel sm" for="appname">App name (optional)</label>
       <input id="appname" type="text" value="" placeholder="Choose a manifest first" autocomplete="off" spellcheck="false" style="font-family:inherit">
       <p class="help">What the app drawer and Settings show. Leave it empty to keep the name from the manifest (shown faded).</p>
     </div>
 
     <div class="block" id="apkOut" hidden>
+      <span class="eyebrow">Build</span>
       <div class="swap">
         <span class="old" id="apkOld"></span>
         <span class="new" id="apkNew"></span>
       </div>
-      <label class="fieldlabel" for="apkSign" style="margin-top:16px">Signing</label>
+      <label class="fieldlabel sm" for="apkSign">Signing</label>
       <select id="apkSign">
         <option value="all">v1 + v2 + v3 (everything)</option>
         <option value="v12">v1 + v2 only</option>
         <option value="unsigned">Unsigned (sign it yourself)</option>
       </select>
-      <label class="fieldlabel" for="apkKey" style="margin-top:14px">Key</label>
+      <label class="fieldlabel sm" for="apkKey">Key</label>
       <select id="apkKey">
         <option value="bundled">Built-in Cloner key</option>
         <option value="phone">Key made on this phone</option>
@@ -151,6 +232,7 @@ h2{font-size:1rem;margin:24px 0 8px}
     </div>
 
     <div class="block" id="out" hidden>
+      <span class="eyebrow">Result</span>
       <div class="swap">
         <span class="old" id="oldPkg"></span>
         <span class="new" id="newPkg"></span>
@@ -165,7 +247,7 @@ h2{font-size:1rem;margin:24px 0 8px}
       <p class="note">Class names, intent actions and metadata are left alone on purpose. They point at real code inside the dex.</p>
     </div>
   </div>
-<p class="help" style="text-align:center;margin:18px 0 0">Cloner build 7 · signing v1+v2+v3, in-app install</p>
+  <p class="foot">Signing v1 + v2 + v3 · in-app install</p>
 </main>
 
 <script>
@@ -347,6 +429,7 @@ function patch(text, OLD, NEW, label){
     syncPlaceholder();
     $('fileInfo').textContent = fileName + '  (' + Math.round(src.length / 1024) + ' KB)';
     $('pickText').textContent = 'Choose a different file';
+    $('pickText').closest('.pick').classList.add('done');
     run();
   });
   nameEl.addEventListener('input', () => { nameTouched = true; syncPlaceholder(); run(); apkCheck(); });
@@ -385,7 +468,7 @@ function patch(text, OLD, NEW, label){
   // ---- APK mode: only inside the Android app, where AndroidBridge exists ----
   if(window.AndroidBridge && window.AndroidBridge.pickApk) $('apkBlock').hidden = false;
 
-  const apkMsg = (t, k) => { $('apkMsg').textContent = t || ''; $('apkMsg').dataset.kind = k || ''; };
+  const apkMsg = (t, k) => { const m = $('apkMsg'); m.textContent = t || ''; m.dataset.kind = k || ''; m.classList.toggle('busy', apkBusy && !k && !!t); };
 
   function apkCheck(){
     $('apkOut').hidden = !apk;
@@ -421,6 +504,7 @@ function patch(text, OLD, NEW, label){
     if(info.split) t += '\n' + info.split;
     $('apkInfo').textContent = t;
     $('apkPick').textContent = 'Choose a different APK';
+    $('apkPick').classList.add('done');
     if(!nameTouched) nameEl.value = info.pkg.split('.').pop() + '2';
     if(!appTouched) $('appname').value = info.labelKind === 'string' ? info.label : '';
     $('apkStats').textContent = '';
