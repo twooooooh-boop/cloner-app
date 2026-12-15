@@ -30,6 +30,10 @@ class MainActivity : AppCompatActivity() {
     private lateinit var web: WebView
     private var apkInput: File? = null
     private var apkOutput: File? = null
+    private var bundle: ApkBuilder.BundleInfo? = null   // set when the chosen file is an XAPK
+    private var bundleOutputs: List<File> = emptyList()
+    private var bundlePkg: String = ""
+    private var bundleLabel: String = ""
     @Volatile private var building = false
 
     private val pickFile = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
@@ -65,6 +69,24 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private val xapkSaver = registerForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
+        val parts = bundleOutputs
+        if (uri == null || parts.isEmpty() || parts.any { !it.exists() }) {
+            jsStatus("Not saved. You can still press Install now, or Build again.", "warn")
+        } else {
+            Thread {
+                try {
+                    val out = contentResolver.openOutputStream(uri)
+                        ?: throw IllegalStateException("Could not write to that location.")
+                    out.use { ApkBuilder.writeXapk(parts, bundlePkg, bundleLabel, it) }
+                    jsStatus("Saved as XAPK. You can also press Install now to see exactly what Android says.", "ok")
+                } catch (e: Exception) {
+                    jsStatus("Could not save: " + (e.message ?: e.javaClass.simpleName), "err")
+                }
+            }.start()
+        }
+    }
+
     private fun js(code: String) {
         runOnUiThread {
             try {
@@ -86,19 +108,36 @@ class MainActivity : AppCompatActivity() {
                 val f = File(cacheDir, "input.apk")
                 contentResolver.openInputStream(uri)?.use { input -> f.outputStream().use { input.copyTo(it) } }
                     ?: throw IllegalStateException("Could not open that file.")
-                val info = ApkBuilder.inspect(f)
-                apkInput = f
+                val size = f.length()
+                val info: ManifestInfo
+                var splitText: String
+                if (ApkBuilder.isBundle(f)) {
+                    jsStatus("Unpacking the XAPK...", "")
+                    val b = ApkBuilder.extractBundle(f, File(cacheDir, "xapk_in"))
+                    f.delete()
+                    info = b.info
+                    apkInput = b.base
+                    bundle = b
+                    splitText = "XAPK: base APK + " + b.splits.size + " split APKs. All of them are patched and signed together."
+                    if (b.extras > 0) splitText += "\nIt also has " + b.extras + " extra data file(s) (OBB). Cloner does not copy those."
+                } else {
+                    info = ApkBuilder.inspect(f)
+                    apkInput = f
+                    bundle = null
+                    splitText = info.splitNote
+                }
                 val o = JSONObject()
                 o.put("pkg", info.packageName)
                 o.put("labelKind", info.labelKind)
                 o.put("label", info.label)
                 o.put("shared", info.sharedUserId)
-                o.put("split", info.splitNote)
-                o.put("size", f.length())
+                o.put("split", splitText)
+                o.put("size", size)
                 js("window.onApkPicked(" + o.toString() + ")")
                 jsStatus("", "")
             } catch (e: Exception) {
                 apkInput = null
+                bundle = null
                 jsStatus("Could not read that APK: " + (e.message ?: e.javaClass.simpleName), "err")
             }
         }.start()
@@ -124,8 +163,8 @@ class MainActivity : AppCompatActivity() {
 
     /** Installs the built APK through Android's own installer API, so a refusal comes with the real reason. */
     private fun startInstall() {
-        val f = apkOutput
-        if (f == null || !f.exists()) {
+        val files = if (bundleOutputs.isNotEmpty()) bundleOutputs else listOfNotNull(apkOutput)
+        if (files.isEmpty() || files.any { !it.exists() }) {
             jsStatus("Build an APK first.", "err")
             return
         }
@@ -139,10 +178,12 @@ class MainActivity : AppCompatActivity() {
                 val installer = packageManager.packageInstaller
                 val id = installer.createSession(PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL))
                 installer.openSession(id).use { session ->
-                    f.inputStream().use { ins ->
-                        session.openWrite("base.apk", 0, f.length()).use { out ->
-                            ins.copyTo(out)
-                            session.fsync(out)
+                    for (f in files) {
+                        f.inputStream().use { ins ->
+                            session.openWrite(f.name, 0, f.length()).use { out ->
+                                ins.copyTo(out)
+                                session.fsync(out)
+                            }
                         }
                     }
                     val pi = PendingIntent.getBroadcast(
@@ -199,10 +240,22 @@ class MainActivity : AppCompatActivity() {
                     val out = File(cacheDir, "output.apk")
                     val key = if (keyMode == "phone") SigningKeys.loadOrCreate(File(filesDir, "signing"))
                     else SigningKeys.loadOrCreate(File(filesDir, "signing")) { assets.open(it) }
-                    val c = ApkBuilder.build(input, out, pkg, label, key, mode)
-                    apkOutput = out
+                    val b = bundle
+                    val c: PatchCounts
+                    if (b != null) {
+                        val dir = File(cacheDir, "xapk_out")
+                        c = ApkBuilder.buildBundle(b, dir, pkg, label, key, mode)
+                        bundleOutputs = listOf(File(dir, "base.apk")) + b.splits.indices.map { File(dir, "split" + (it + 1) + ".apk") }
+                        bundlePkg = pkg
+                        bundleLabel = label
+                        apkOutput = bundleOutputs[0]
+                    } else {
+                        c = ApkBuilder.build(input, out, pkg, label, key, mode)
+                        bundleOutputs = emptyList()
+                        apkOutput = out
+                    }
                     // ask Android itself to read and verify the finished file
-                    val pi = packageManager.getPackageArchiveInfo(out.absolutePath, PackageManager.GET_SIGNING_CERTIFICATES)
+                    val pi = packageManager.getPackageArchiveInfo(apkOutput!!.absolutePath, PackageManager.GET_SIGNING_CERTIFICATES)
                     val signers = pi?.signingInfo?.apkContentsSigners
                     if (pi == null) {
                         c.warn = true
@@ -224,7 +277,7 @@ class MainActivity : AppCompatActivity() {
                     o.put("note", c.note)
                     o.put("warn", c.warn)
                     js("window.onApkBuilt(" + o.toString() + ")")
-                    runOnUiThread { apkSaver.launch(pkg + ".apk") }
+                    runOnUiThread { if (b != null) xapkSaver.launch(pkg + ".xapk") else apkSaver.launch(pkg + ".apk") }
                 } catch (e: Throwable) {
                     jsStatus("Build failed: " + (e.message ?: e.javaClass.simpleName), "err")
                 } finally {

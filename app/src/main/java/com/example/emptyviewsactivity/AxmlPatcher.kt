@@ -7,7 +7,8 @@ class ManifestInfo(
     val labelKind: String, // "string", "resource" or "none"
     val label: String,
     val sharedUserId: Boolean,
-    val splitNote: String // empty when the APK is a normal standalone one
+    val splitNote: String, // empty when the APK is a normal standalone one
+    val isSplit: Boolean = false // true for a config or feature split (its manifest has a split name)
 )
 
 class PatchCounts {
@@ -271,6 +272,7 @@ object AxmlPatcher {
         var label = ""
         var shared = false
         var split = ""
+        var isSplit = false
         for (el in d.starts) {
             val tag = d.tag(el)
             if (tag == "meta-data") {
@@ -294,8 +296,10 @@ object AxmlPatcher {
                 val b = d.attrBase(el, i)
                 val ns = i32(d.a, b)
                 val nameIdx = i32(d.a, b + 4)
-                if (tag == "manifest" && d.attrName(nameIdx) == "split")
+                if (tag == "manifest" && d.attrName(nameIdx) == "split") {
                     split = "This is a split APK (a piece of an app bundle), not a full app."
+                    isSplit = true
+                }
                 if (!d.isAndroid(ns, nameIdx)) continue
                 val name = d.attrName(nameIdx)
                 if (name == "isSplitRequired" && i32(d.a, b + 16) != 0 && split.isEmpty())
@@ -310,7 +314,7 @@ object AxmlPatcher {
                 }
             }
         }
-        return ManifestInfo(pkg, kind, label, shared, split)
+        return ManifestInfo(pkg, kind, label, shared, split, isSplit)
     }
 
     fun patch(data: ByteArray, newPkg: String, newLabel: String): PatchResult {

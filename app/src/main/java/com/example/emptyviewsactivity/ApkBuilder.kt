@@ -12,7 +12,12 @@ import java.security.MessageDigest
 import java.util.zip.CRC32
 import java.util.zip.Deflater
 import java.util.zip.DeflaterOutputStream
+import java.util.Collections
+import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
+import java.util.zip.ZipOutputStream
+import org.json.JSONArray
+import org.json.JSONObject
 
 /**
  * Same order as the professional tools (apksigner, uber-apk-signer, Android's own build):
@@ -26,6 +31,90 @@ object ApkBuilder {
             val e = zf.getEntry(MANIFEST) ?: throw IllegalArgumentException("This file has no AndroidManifest.xml. Is it an APK?")
             val bytes = zf.getInputStream(e).use { it.readBytes() }
             return AxmlPatcher.inspect(bytes)
+        }
+    }
+
+    // ---------------- XAPK (app bundle) support ----------------
+    class BundleInfo(val base: File, val splits: List<File>, val info: ManifestInfo, val extras: Int)
+
+    /** An XAPK is a zip of APKs: it has no AndroidManifest.xml of its own but contains .apk files. */
+    fun isBundle(f: File): Boolean = ZipFile(f).use { zf ->
+        zf.getEntry(MANIFEST) == null &&
+            Collections.list(zf.entries()).any { !it.isDirectory && it.name.endsWith(".apk", true) }
+    }
+
+    /** Pulls every APK out of the XAPK into [dir] and works out which one is the base. */
+    fun extractBundle(src: File, dir: File): BundleInfo {
+        dir.deleteRecursively()
+        dir.mkdirs()
+        val apks = ArrayList<File>()
+        var extras = 0
+        ZipFile(src).use { zf ->
+            for (e in Collections.list(zf.entries())) {
+                if (e.isDirectory) continue
+                val n = e.name
+                if (n.startsWith("Android/", true)) { extras++; continue }   // OBB / data files
+                if (!n.endsWith(".apk", true)) continue
+                val f = File(dir, "in" + apks.size + ".apk")
+                zf.getInputStream(e).use { i -> f.outputStream().use { i.copyTo(it) } }
+                apks.add(f)
+            }
+        }
+        if (apks.isEmpty()) throw IllegalArgumentException("No APK files found inside this archive.")
+        var base: File? = null
+        var baseInfo: ManifestInfo? = null
+        val splits = ArrayList<File>()
+        for (f in apks) {
+            val info = inspect(f)
+            if (!info.isSplit && base == null) { base = f; baseInfo = info } else splits.add(f)
+        }
+        val b = base ?: throw IllegalArgumentException("No base APK found. Every APK inside is a split.")
+        val bi = baseInfo ?: throw IllegalArgumentException("No base APK found. Every APK inside is a split.")
+        return BundleInfo(b, splits, bi, extras)
+    }
+
+    /** Every APK gets the same new package name and the same key, or Android refuses to install them together. */
+    fun buildBundle(b: BundleInfo, outDir: File, newPkg: String, newLabel: String, key: SigningKey, mode: String): PatchCounts {
+        outDir.deleteRecursively()
+        outDir.mkdirs()
+        val counts = build(b.base, File(outDir, "base.apk"), newPkg, newLabel, key, mode)
+        var n = 1
+        for (s in b.splits) {
+            val c = build(s, File(outDir, "split" + n + ".apk"), newPkg, "", key, mode)
+            if (c.warn) {
+                counts.warn = true
+                counts.note += " WARNING: problem in split " + n + ": " + c.note
+            }
+            n++
+        }
+        counts.note += " Base + " + b.splits.size + " split APKs."
+        return counts
+    }
+
+    /** Packs the built APKs into a new .xapk with a fresh manifest.json. */
+    fun writeXapk(files: List<File>, pkg: String, label: String, out: OutputStream) {
+        val json = JSONObject()
+        json.put("xapk_version", 2)
+        json.put("package_name", pkg)
+        json.put("name", if (label.isBlank()) pkg else label)
+        val arr = JSONArray()
+        for (f in files) {
+            val o = JSONObject()
+            o.put("file", f.name)
+            o.put("id", if (f.name == "base.apk") "base" else f.nameWithoutExtension)
+            arr.put(o)
+        }
+        json.put("split_apks", arr)
+        ZipOutputStream(BufferedOutputStream(out)).use { zos ->
+            zos.setLevel(Deflater.NO_COMPRESSION)   // APKs are already compressed
+            zos.putNextEntry(ZipEntry("manifest.json"))
+            zos.write(json.toString().toByteArray())
+            zos.closeEntry()
+            for (f in files) {
+                zos.putNextEntry(ZipEntry(f.name))
+                f.inputStream().use { it.copyTo(zos) }
+                zos.closeEntry()
+            }
         }
     }
 
