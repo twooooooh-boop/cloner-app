@@ -9,6 +9,7 @@ import android.content.pm.PackageInstaller
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
+import android.provider.OpenableColumns
 import android.provider.Settings
 import android.webkit.JavascriptInterface
 import android.webkit.ValueCallback
@@ -101,18 +102,53 @@ class MainActivity : AppCompatActivity() {
         js("window.onApkStatus(" + JSONObject.quote(text) + "," + JSONObject.quote(kind) + ")")
     }
 
+    private fun jsProgress(pct: Int, text: String) {
+        js("window.onImportProgress(" + pct + "," + JSONObject.quote(text) + ")")
+    }
+
+    private fun querySize(uri: Uri): Long {
+        return try {
+            contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { c ->
+                if (c.moveToFirst() && !c.isNull(0)) c.getLong(0) else -1L
+            } ?: -1L
+        } catch (e: Exception) {
+            -1L
+        }
+    }
+
     private fun loadApk(uri: Uri) {
-        jsStatus("Reading the APK...", "")
+        js("window.onImportStart()")
         Thread {
             try {
                 val f = File(cacheDir, "input.apk")
-                contentResolver.openInputStream(uri)?.use { input -> f.outputStream().use { input.copyTo(it) } }
-                    ?: throw IllegalStateException("Could not open that file.")
+                val total = querySize(uri)
+                if (total <= 0L) jsProgress(-1, "Reading the file...")
+                contentResolver.openInputStream(uri)?.use { input ->
+                    f.outputStream().use { out ->
+                        val buf = ByteArray(64 * 1024)
+                        var done = 0L
+                        var last = -1
+                        while (true) {
+                            val n = input.read(buf)
+                            if (n < 0) break
+                            out.write(buf, 0, n)
+                            done += n
+                            if (total > 0L) {
+                                val pct = (done * 100 / total).toInt().coerceIn(0, 100)
+                                if (pct != last) {
+                                    last = pct
+                                    jsProgress(pct, "Reading " + pct + "%")
+                                }
+                            }
+                        }
+                    }
+                } ?: throw IllegalStateException("Could not open that file.")
+                jsProgress(-1, "Checking the APK...")
                 val size = f.length()
                 val info: ManifestInfo
                 var splitText: String
                 if (ApkBuilder.isBundle(f)) {
-                    jsStatus("Unpacking the XAPK...", "")
+                    jsProgress(-1, "Unpacking the XAPK...")
                     val b = ApkBuilder.extractBundle(f, File(cacheDir, "xapk_in"))
                     f.delete()
                     info = b.info

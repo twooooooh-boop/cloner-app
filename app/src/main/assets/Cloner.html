@@ -157,6 +157,14 @@ h2{font-size:1rem;margin:22px 0 10px}
 .note{margin:12px 2px 0;color:var(--muted);font-size:.88rem}
 .foot{text-align:center;margin:22px 0 0;color:var(--muted);font-size:.82rem}
 
+.pick.locked,.pick:disabled{opacity:.45;pointer-events:none;cursor:default;box-shadow:none}
+.prog{margin-top:12px}
+.prog .bar{height:8px;border-radius:99px;background:var(--accent-soft);overflow:hidden}
+.prog .bar i{display:block;height:100%;width:0;border-radius:99px;background:linear-gradient(90deg,var(--accent),var(--accent-2));transition:width .15s linear}
+.prog.ind .bar i{width:40%;animation:slide 1.1s ease-in-out infinite}
+@keyframes slide{0%{margin-left:-40%}100%{margin-left:100%}}
+.prog span{display:block;margin-top:6px;font-size:.82rem;color:var(--muted)}
+
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
 </head>
@@ -181,6 +189,7 @@ h2{font-size:1rem;margin:22px 0 10px}
       <span class="eyebrow">Option A</span>
       <span class="fieldlabel">APK or XAPK file</span>
       <button type="button" class="pick" id="apkPick">Choose APK or XAPK</button>
+      <div class="prog" id="apkProg" hidden><div class="bar"><i></i></div><span></span></div>
       <p id="apkInfo" class="mono">No APK chosen</p>
     </div>
 
@@ -191,6 +200,7 @@ h2{font-size:1rem;margin:22px 0 10px}
         <span id="pickText">Choose manifest file</span>
         <input class="vh" id="file" type="file" aria-labelledby="fileLabel">
       </label>
+      <div class="prog" id="fileProg" hidden><div class="bar"><i></i></div><span></span></div>
       <p id="fileInfo" class="mono">No file chosen</p>
     </div>
 
@@ -336,7 +346,24 @@ function patch(text, OLD, NEW, label){
   const $ = id => document.getElementById(id);
   const fileEl = $('file'), nameEl = $('name'), msgEl = $('msg'), outEl = $('out');
   let src = '', fileName = '', patched = '', outName = 'AndroidManifest.xml', nameTouched = false, appTouched = false;
-  let apk = null, apkBusy = false;
+  let apk = null, apkBusy = false, importing = false;
+
+  // import progress bar + lock of both import buttons while a file is loading
+  function prog(id, pct, text){
+    const p = $(id);
+    if(pct === null){ p.hidden = true; return; }
+    p.hidden = false;
+    p.classList.toggle('ind', pct < 0);
+    p.querySelector('i').style.width = pct < 0 ? '' : pct + '%';
+    p.querySelector('span').textContent = text || '';
+  }
+  function lock(on){
+    importing = on;
+    $('apkPick').disabled = on;
+    fileEl.disabled = on;
+    $('pickText').closest('.pick').classList.toggle('locked', on);
+    if(on) $('apkBuild').disabled = true;
+  }
 
   const msg = (text, kind) => { msgEl.textContent = text || ''; msgEl.dataset.kind = kind || ''; };
 
@@ -419,8 +446,30 @@ function patch(text, OLD, NEW, label){
   fileEl.addEventListener('change', async () => {
     const f = fileEl.files && fileEl.files[0];
     if(!f) return;
+    if(importing) return;
     fileName = f.name;
-    try { src = await f.text(); } catch(e){ src = ''; msg('Could not read that file.', 'err'); return; }
+    lock(true);
+    prog('fileProg', 0, 'Reading 0%');
+    try {
+      src = await new Promise((resolve, reject) => {
+        const rd = new FileReader();
+        rd.onprogress = e => {
+          if(e.lengthComputable){
+            const pct = Math.round(e.loaded * 100 / e.total);
+            prog('fileProg', pct, 'Reading ' + pct + '%');
+          }
+        };
+        rd.onload = () => resolve(String(rd.result));
+        rd.onerror = () => reject(rd.error);
+        rd.readAsText(f);
+      });
+    } catch(e){
+      src = ''; lock(false); prog('fileProg', null);
+      msg('Could not read that file.', 'err'); return;
+    }
+    prog('fileProg', 100, 'Reading 100%');
+    lock(false);
+    setTimeout(() => prog('fileProg', null), 400);
     fileEl.value = '';
     const det = detectPkg(src);
     if(det && !nameTouched) nameEl.value = det.split('.').pop() + '2';
@@ -476,12 +525,12 @@ function patch(text, OLD, NEW, label){
     const r = buildPkg(apk.pkg, nameEl.value);
     $('apkOld').textContent = apk.pkg;
     $('apkNew').textContent = r.pkg || '\u2014';
-    $('apkBuild').disabled = !!r.err || apkBusy;
+    $('apkBuild').disabled = !!r.err || apkBusy || importing;
     if(r.err) apkMsg(r.err, 'err');
     else if(!apkBusy) apkMsg('', '');
   }
 
-  $('apkPick').addEventListener('click', () => { if(!apkBusy) window.AndroidBridge.pickApk(); });
+  $('apkPick').addEventListener('click', () => { if(!apkBusy && !importing) window.AndroidBridge.pickApk(); });
 
   $('apkBuild').addEventListener('click', () => {
     if(!apk || apkBusy) return;
@@ -496,7 +545,10 @@ function patch(text, OLD, NEW, label){
   });
 
   // called by the app
+  window.onImportStart = () => { lock(true); prog('apkProg', 0, 'Reading 0%'); };
+  window.onImportProgress = (pct, text) => { prog('apkProg', pct, text); };
   window.onApkPicked = info => {
+    lock(false); prog('apkProg', null);
     apk = info;
     apkBusy = false;
     let t = info.pkg + '  (' + (info.size / 1048576).toFixed(1) + ' MB)';
@@ -517,6 +569,7 @@ function patch(text, OLD, NEW, label){
     apkMsg(text, kind);
     if(kind === 'err' || kind === 'warn' || kind === 'ok'){
       apkBusy = false;
+      if(importing){ lock(false); prog('apkProg', null); }
       if(apk){ apkCheck(); apkMsg(text, kind); }
     }
   };
